@@ -148,7 +148,8 @@
   const GAS_URL = "https://script.google.com/macros/s/AKfycbyvle6_02_GRAWIoW2flCJeVZofTTB2Gto5a7Br3XmyEEth0rftozrSh8zRuH75JmIz/exec"; 
   let officeLocations = [], map, adminMarker, isInsideGeofence = false;
   const video = document.getElementById('video'), status = document.getElementById('status');
-  const actionBtns = [document.getElementById('btnMasuk'), document.getElementById('btnPulang'), document.getElementById('btnExtra')];
+  const attendanceBtns = [document.getElementById('btnMasuk'), document.getElementById('btnPulang')];
+  const extraBtn = document.getElementById('btnExtra');
 
   function showPage(p, el) {
     document.querySelectorAll('.page-section').forEach(s => s.classList.remove('active-page'));
@@ -185,8 +186,9 @@
   }
 
   // 2. Logika Geofencing (Mengunci Tombol Saat Di Luar Radius Kantor)
-  function checkLoc() {
+ function checkLoc() {
     updateStatus("MENCARI GPS...", "warning");
+    extraBtn.disabled = false;
     navigator.geolocation.getCurrentPosition(pos => {
       const uLat = pos.coords.latitude, uLon = pos.coords.longitude;
       let minDistance = Infinity, nearest = null;
@@ -201,18 +203,19 @@
       if(nearest && minDistance <= nearest.rad) {
         isInsideGeofence = true;
         updateStatus("LOKASI: " + nearest.name, "success");
-        actionBtns.forEach(b => b.disabled = false);
+        attendanceBtns.forEach(b => b.disabled = false);
       } else {
         isInsideGeofence = false;
         updateStatus("DI LUAR RADIUS KANTOR", "danger");
-        actionBtns.forEach(b => b.disabled = true);
+        attendanceBtns.forEach(b => b.disabled = true);
         if(officeLocations.length > 0) {
-          alert(`Anda berada di luar lokasi kantor!\nJarak Anda: ${Math.round(minDistance)}m\nBatas Max: ${nearest ? nearest.rad : 0}m\n\nTombol absen dinonaktifkan.`);
+          alert(`Anda berada di luar lokasi kantor!\nJarak Anda: ${Math.round(minDistance)}m\nBatas Max: ${nearest ? nearest.rad : 0}m\n\nTombol absen dinonaktifkan (menu Fitur tetap bisa digunakan).`);
         }
       }
     }, () => {
       updateStatus("GPS GAGAL", "danger");
-      actionBtns.forEach(b => b.disabled = true);
+      attendanceBtns.forEach(b => b.disabled = true);
+      extraBtn.disabled = false;
       alert("Gagal membaca GPS! Pastikan izin lokasi/GPS pada browser diaktifkan.");
     }, {enableHighAccuracy:true, timeout:10000});
   }
@@ -272,8 +275,6 @@
 
   // 5. Proses Kirim Fitur Extra (Lembur / Aktivitas / Izin)
   function handleExtra() {
-    if(!isInsideGeofence) return alert("Anda harus berada di lokasi kantor untuk mengirim laporan!");
-
     const u = document.getElementById('extUsername').value;
     const p = document.getElementById('extPassword').value;
     if(!u || !p) return alert("Masukkan Username & Password terlebih dahulu!");
@@ -282,7 +283,7 @@
     const ket = (type === 'izin') ? document.getElementById('extraKetSelect').value : document.getElementById('extraKet').value;
     if(!ket && type !== 'izin') return alert("Harap isi keterangan!");
 
-    actionBtns.forEach(b => b.disabled = true);
+    extraBtn.disabled = true;
     updateStatus("MENYIMPAN LAPORAN...", "warning");
 
     navigator.geolocation.getCurrentPosition(async pos => {
@@ -304,30 +305,48 @@
         resetUI();
       }
     }, () => {
-      alert("GPS Gagal dikirim!");
+      alert("GPS Gagal dikirim! Aktifkan GPS agar koordinat lokasi tersimpan.");
       resetUI();
-    });
+    }, {enableHighAccuracy:true, timeout:10000});
   }
 
   // 6. Riwayat Logs (Termasuk Link Foto Drive)
   async function loadHist(s, el) {
-    document.querySelectorAll('#histTab a').forEach(a=>a.classList.remove('active')); el.classList.add('active');
+    document.querySelectorAll('#histTab a').forEach(a => a.classList.remove('active'));
+    if (el) el.classList.add('active');
+    
     const hB = document.getElementById('hBody'), hH = document.getElementById('hHead');
+    hH.innerHTML = '';
     hB.innerHTML = '<tr><td colspan="8" class="text-center">Memuat...</td></tr>';
     
-    const logs = await fetch(GAS_URL, {method:"POST", body:JSON.stringify({action:"getLogs", sheet:s})}).then(r=>r.json());
-    if(logs.length > 0) {
-      hH.innerHTML = '<tr>' + logs[0].map(h=>`<th>${h}</th>`).join('') + '</tr>';
-      hB.innerHTML = logs.slice(1).map(r => '<tr>' + r.map(c => {
-        if(c.includes('drive.google.com')) {
-          return `<td><a href="${c}" target="_blank" class="badge bg-primary text-decoration-none">Lihat Foto</a></td>`;
-        } else if(c.includes(',')) {
-          return `<td><a href="https://maps.google.com/?q=${c}" target="_blank">Map</a></td>`;
-        }
-        return `<td>${c}</td>`;
-      }).join('') + '</tr>').join('');
-    } else {
-      hB.innerHTML = '<tr><td colspan="8" class="text-center">Kosong</td></tr>';
+    try {
+      const res = await fetch(GAS_URL, {
+        method: "POST",
+        body: JSON.stringify({ action: "getLogs", sheet: s })
+      });
+      const logs = await res.json();
+
+      if (Array.isArray(logs) && logs.length > 1) {
+        hH.innerHTML = '<tr>' + logs[0].map(h => `<th>${h}</th>`).join('') + '</tr>';
+        hB.innerHTML = logs.slice(1).map(r => {
+          return '<tr>' + r.map(c => {
+            const val = (c || '').toString().trim();
+            if (val.includes('drive.google.com')) {
+              return `<td><a href="${val}" target="_blank" class="badge bg-primary text-decoration-none">Lihat Foto</a></td>`;
+            } else if (val.includes('maps.google.com')) {
+              return `<td><a href="${val}" target="_blank" class="badge bg-success text-decoration-none">Buka Map</a></td>`;
+            } else if (/^-?\d+(\.\d+)?,\s*-?\d+(\.\d+)?$/.test(val)) {
+              return `<td><a href="https://maps.google.com/?q=${encodeURIComponent(val)}" target="_blank" class="badge bg-success text-decoration-none">Buka Map</a></td>`;
+            }
+            return `<td>${val || '-'}</td>`;
+          }).join('') + '</tr>';
+        }).join('');
+      } else {
+        hB.innerHTML = '<tr><td colspan="8" class="text-center text-muted">Belum ada data pada ' + s + '</td></tr>';
+      }
+    } catch (err) {
+      console.error(err);
+      hB.innerHTML = '<tr><td colspan="8" class="text-center text-danger">Gagal memuat riwayat</td></tr>';
     }
   }
 
@@ -385,11 +404,8 @@
   }
 
   function resetUI() { 
-    if(isInsideGeofence) {
-      actionBtns.forEach(b => b.disabled = false); 
-    } else {
-      actionBtns.forEach(b => b.disabled = true);
-    }
+    attendanceBtns.forEach(b => b.disabled = !isInsideGeofence);
+    extraBtn.disabled = false;
   }
   
   function updateStatus(t, c) { 
