@@ -260,6 +260,7 @@
         if(res.status === "success") {
           alert("✅ " + res.message);
           document.getElementById('absPassword').value = "";
+		  resetAbsenPage();
         } else {
           alert("❌ " + res.message);
         }
@@ -411,6 +412,13 @@
   function updateStatus(t, c) { 
     status.innerText = t; 
     status.className = "badge-status badge rounded-pill bg-"+c+" px-3 py-2 text-white shadow-sm"; 
+  }
+  
+  function resetAbsenPage() {
+    document.getElementById('absUsername').value = "";
+    document.getElementById('absPassword').value = "";
+    showPage('absen-page', document.querySelector('.nav-pills .nav-link'));
+    checkLoc();
   }
   
   window.onload = init;
