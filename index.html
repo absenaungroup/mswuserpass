@@ -239,7 +239,7 @@
     const p = document.getElementById('absPassword').value;
     if(!u || !p) return alert("Masukkan Username & Password terlebih dahulu!");
 
-    actionBtns.forEach(b => b.disabled = true);
+    attendanceBtns.forEach(b => b.disabled = true);
     updateStatus("MEMPROSES...", "warning");
 
     const photoBase64 = takeSnapshot();
@@ -271,9 +271,8 @@
     }, () => {
       alert("GPS Gagal dikirim!");
       resetUI();
-    });
+    }, {enableHighAccuracy:true, timeout:10000});
   }
-
   // 5. Proses Kirim Fitur Extra (Lembur / Aktivitas / Izin)
   function handleExtra() {
     const u = document.getElementById('extUsername').value;
